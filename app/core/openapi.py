@@ -13,7 +13,7 @@ TaskHub is an asynchronous Task Management REST API built with FastAPI, SQLAlche
 Protected endpoints require an HTTP `Authorization: Bearer <access_token>` header obtained from `/api/v1/auth/login`.
 
 ### Request Tracing & Error Format
-- All responses include `X-Request-ID` and `X-Process-Time` headers.
+- All API responses include `X-Request-ID` and `X-Process-Time` headers.
 - Error responses (`400`, `401`, `403`, `404`, `409`, `500`) return `{"detail": "<message>"}`.
 - Validation errors (`422`) return sanitized `{"detail": [{"loc": ..., "msg": ..., "type": ...}]}`.
 """.strip()

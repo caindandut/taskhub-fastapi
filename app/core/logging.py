@@ -4,7 +4,7 @@ import sys
 from contextvars import ContextVar, Token
 from datetime import UTC, datetime
 
-from app.core.constants import DEFAULT_LOG_FORMAT, DEFAULT_LOG_LEVEL
+from app.core.constants import DEFAULT_LOG_LEVEL, LogFormat
 
 _STRUCTURED_RECORD_FIELDS = (
     "method",
@@ -80,12 +80,15 @@ class TextFormatter(logging.Formatter):
 
 def configure_logging(
     log_level: str = DEFAULT_LOG_LEVEL,
-    log_format: str = DEFAULT_LOG_FORMAT,
+    log_format: LogFormat | str = LogFormat.JSON,
 ) -> None:
     """Configure application logging while preserving external test handlers."""
     numeric_level = getattr(logging, log_level.upper(), logging.INFO)
+    resolved_format = (
+        LogFormat(log_format.lower()) if isinstance(log_format, str) else log_format
+    )
     formatter: logging.Formatter = (
-        JsonFormatter() if log_format.lower() == "json" else TextFormatter()
+        JsonFormatter() if resolved_format == LogFormat.JSON else TextFormatter()
     )
 
     root_logger = logging.getLogger()
@@ -105,3 +108,9 @@ def configure_logging(
 
     taskhub_handler.setLevel(numeric_level)
     taskhub_handler.setFormatter(formatter)
+
+    # Route uvicorn logs through root so real server runs avoid duplicate plain output.
+    for logger_name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        uv_logger = logging.getLogger(logger_name)
+        uv_logger.handlers.clear()
+        uv_logger.propagate = True

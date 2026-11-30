@@ -18,13 +18,11 @@ from sqlalchemy.exc import ArgumentError
 
 from app.core.constants import (
     DEFAULT_ACCESS_TOKEN_EXPIRE_MINUTES,
-    DEFAULT_APP_ENV,
     DEFAULT_APP_NAME,
     DEFAULT_APP_VERSION,
     DEFAULT_CORS_ALLOW_HEADERS,
     DEFAULT_CORS_ALLOW_METHODS,
     DEFAULT_CORS_ORIGINS,
-    DEFAULT_LOG_FORMAT,
     DEFAULT_LOG_LEVEL,
     DEFAULT_REFRESH_TOKEN_EXPIRE_DAYS,
     DEFAULT_SMTP_FROM_EMAIL,
@@ -32,10 +30,18 @@ from app.core.constants import (
     DEFAULT_TASK_CACHE_TTL_SECONDS,
     JWT_ALGORITHM_HS256,
     JWT_SECRET_MIN_LENGTH,
-    VALID_APP_ENVS,
-    VALID_LOG_FORMATS,
     VALID_LOG_LEVELS,
+    AppEnv,
+    LogFormat,
 )
+
+_INSECURE_JWT_PREFIXES = ("replace-with-", "dev-docker-secret-", "test-secret-key")
+
+
+def _normalize_lower(value: object) -> object:
+    if isinstance(value, str):
+        return value.strip().lower()
+    return value
 
 
 def _parse_str_list(value: object) -> object:
@@ -70,6 +76,7 @@ def _parse_str_list(value: object) -> object:
 
 
 StringListEnv = Annotated[list[str], NoDecode, BeforeValidator(_parse_str_list)]
+LowerStr = BeforeValidator(_normalize_lower)
 
 
 class Settings(BaseSettings):
@@ -82,9 +89,9 @@ class Settings(BaseSettings):
 
     app_name: str = DEFAULT_APP_NAME
     app_version: str = DEFAULT_APP_VERSION
-    app_env: str = DEFAULT_APP_ENV
+    app_env: Annotated[AppEnv, LowerStr] = AppEnv.DEVELOPMENT
     log_level: str = DEFAULT_LOG_LEVEL
-    log_format: str = DEFAULT_LOG_FORMAT
+    log_format: Annotated[LogFormat, LowerStr] = LogFormat.JSON
     cors_origins: StringListEnv = Field(
         default_factory=lambda: list(DEFAULT_CORS_ORIGINS)
     )
@@ -118,15 +125,6 @@ class Settings(BaseSettings):
             raise ValueError("Value must not be blank")
         return trimmed
 
-    @field_validator("app_env")
-    @classmethod
-    def validate_app_env(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if normalized not in VALID_APP_ENVS:
-            allowed = ", ".join(VALID_APP_ENVS)
-            raise ValueError(f"APP_ENV must be one of: {allowed}")
-        return normalized
-
     @field_validator("log_level")
     @classmethod
     def validate_log_level(cls, value: str) -> str:
@@ -134,15 +132,6 @@ class Settings(BaseSettings):
         if normalized not in VALID_LOG_LEVELS:
             allowed = ", ".join(VALID_LOG_LEVELS)
             raise ValueError(f"LOG_LEVEL must be one of: {allowed}")
-        return normalized
-
-    @field_validator("log_format")
-    @classmethod
-    def validate_log_format(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if normalized not in VALID_LOG_FORMATS:
-            allowed = ", ".join(VALID_LOG_FORMATS)
-            raise ValueError(f"LOG_FORMAT must be one of: {allowed}")
         return normalized
 
     @field_validator("cors_origins")
@@ -236,12 +225,19 @@ class Settings(BaseSettings):
             raise ValueError(
                 "CORS_ALLOW_CREDENTIALS cannot be true when CORS_ORIGINS contains '*'"
             )
-        if self.app_env == "production":
+        if self.app_env == AppEnv.PRODUCTION:
             if "*" in self.cors_origins:
                 raise ValueError("CORS_ORIGINS cannot contain '*' in production")
-            if self.jwt_secret_key.get_secret_value().startswith("replace-with-"):
+            secret = self.jwt_secret_key.get_secret_value()
+            if (
+                any(
+                    secret.lower().startswith(prefix)
+                    for prefix in _INSECURE_JWT_PREFIXES
+                )
+                or len(set(secret)) < 8
+            ):
                 raise ValueError(
-                    "JWT_SECRET_KEY must not use the example placeholder in production"
+                    "JWT_SECRET_KEY must not use a placeholder or low-entropy value in production"
                 )
         return self
 

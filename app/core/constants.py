@@ -1,3 +1,5 @@
+from enum import StrEnum
+
 from app.core.messages import (
     ASSIGNEE_NOT_FOUND,
     ASSIGNEE_NOT_WORKSPACE_MEMBER,
@@ -63,12 +65,24 @@ DEFAULT_SMTP_PORT = 587
 DEFAULT_SMTP_FROM_EMAIL = "noreply@example.com"
 DEFAULT_APP_NAME = "TaskHub API"
 DEFAULT_APP_VERSION = "0.1.0"
-DEFAULT_APP_ENV = "development"
-VALID_APP_ENVS = ("development", "staging", "production", "test")
+
+
+class AppEnv(StrEnum):
+    DEVELOPMENT = "development"
+    STAGING = "staging"
+    PRODUCTION = "production"
+    TEST = "test"
+
+
+class LogFormat(StrEnum):
+    JSON = "json"
+    TEXT = "text"
+
+
+DEFAULT_APP_ENV = AppEnv.DEVELOPMENT
 DEFAULT_LOG_LEVEL = "INFO"
 VALID_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-DEFAULT_LOG_FORMAT = "json"
-VALID_LOG_FORMATS = ("json", "text")
+DEFAULT_LOG_FORMAT = LogFormat.JSON
 DEFAULT_CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
 DEFAULT_CORS_ALLOW_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 DEFAULT_CORS_ALLOW_HEADERS = ("Authorization", "Content-Type", "X-Request-ID")
@@ -148,11 +162,11 @@ __all__ = [
     "USER_NAME_MAX_LENGTH",
     "USER_NAME_MIN_LENGTH",
     "USER_NOT_FOUND",
-    "VALID_APP_ENVS",
-    "VALID_LOG_FORMATS",
     "VALID_LOG_LEVELS",
     "WORKSPACE_FORBIDDEN",
     "WORKSPACE_NAME_MAX_LENGTH",
     "WORKSPACE_NAME_MIN_LENGTH",
     "WORKSPACE_NOT_FOUND",
+    "AppEnv",
+    "LogFormat",
 ]

@@ -10,7 +10,11 @@ from app.core.constants import (
     INVALID_CREDENTIALS,
     INVALID_TOKEN,
 )
-from app.core.exceptions import AuthenticationException, ConflictException
+from app.core.exceptions import (
+    AuthenticationException,
+    BadRequestException,
+    ConflictException,
+)
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -172,7 +176,7 @@ class AuthService:
             verify_password, payload.current_password, user.hashed_password
         )
         if not is_valid:
-            raise AuthenticationException(INCORRECT_CURRENT_PASSWORD)
+            raise BadRequestException(INCORRECT_CURRENT_PASSWORD)
         new_hashed_password = await run_in_threadpool(
             hash_password, payload.new_password
         )

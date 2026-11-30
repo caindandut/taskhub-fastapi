@@ -523,7 +523,7 @@ def test_change_password_validations(client: TestClient) -> None:
             "new_password": "NewValidPassword123!",
         },
     )
-    assert wrong_curr.status_code == 401
+    assert wrong_curr.status_code == 400
     assert wrong_curr.json() == {"detail": INCORRECT_CURRENT_PASSWORD}
 
     # Validation errors on new password

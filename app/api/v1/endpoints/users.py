@@ -42,7 +42,8 @@ async def update_current_user_profile(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Change password for current user",
     responses={
-        401: {"description": f"{NOT_AUTHENTICATED} / {INCORRECT_CURRENT_PASSWORD}"}
+        400: {"description": INCORRECT_CURRENT_PASSWORD},
+        401: {"description": NOT_AUTHENTICATED},
     },
 )
 async def change_user_password(

@@ -11,6 +11,7 @@ from app.core.constants import (
     INTERNAL_SERVER_ERROR,
     PROCESS_TIME_HEADER,
     REQUEST_ID_HEADER,
+    AppEnv,
 )
 from app.core.logging import (
     JsonFormatter,
@@ -18,6 +19,8 @@ from app.core.logging import (
     TextFormatter,
     configure_logging,
     get_request_id,
+    reset_request_id,
+    set_request_id,
 )
 from app.main import app, create_app
 from tests.conftest import TEST_JWT_SECRET
@@ -94,6 +97,14 @@ def test_settings_json_cors_and_empty_cors(database_url: str) -> None:
             "app_env": "production",
             "jwt_secret_key": "replace-with-a-random-secret-key-at-least-32-characters",
         },
+        {
+            "app_env": "production",
+            "jwt_secret_key": "dev-docker-secret-key-at-least-32-characters-long",
+        },
+        {
+            "app_env": "production",
+            "jwt_secret_key": "a" * 32,
+        },
     ],
 )
 def test_settings_reject_invalid_env_configuration(
@@ -147,13 +158,15 @@ def test_request_id_and_process_time_headers(database_url: str) -> None:
     assert get_request_id() is None
 
 
-def test_cors_headers_and_preflight(
-    database_url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("CORS_ORIGINS", "https://frontend.example.com")
-    get_settings.cache_clear()
+def test_cors_headers_and_preflight(database_url: str) -> None:
+    cors_app = create_app(
+        Settings(
+            **_base_settings_kwargs(database_url),
+            cors_origins=["https://frontend.example.com"],
+        )
+    )
 
-    with TestClient(app) as client:
+    with TestClient(cors_app) as client:
         preflight = client.options(
             "/api/v1/health",
             headers={
@@ -168,8 +181,6 @@ def test_cors_headers_and_preflight(
             == "https://frontend.example.com"
         )
         assert preflight.headers["Access-Control-Allow-Credentials"] == "true"
-        assert REQUEST_ID_HEADER in preflight.headers
-        assert PROCESS_TIME_HEADER in preflight.headers
 
         allowed = client.get(
             "/api/v1/health",
@@ -183,6 +194,8 @@ def test_cors_headers_and_preflight(
         exposed = allowed.headers.get("Access-Control-Expose-Headers", "")
         assert REQUEST_ID_HEADER in exposed
         assert PROCESS_TIME_HEADER in exposed
+        assert REQUEST_ID_HEADER in allowed.headers
+        assert PROCESS_TIME_HEADER in allowed.headers
 
         disallowed = client.get(
             "/api/v1/health",
@@ -302,6 +315,7 @@ def test_unhandled_exception_returns_sanitized_500_with_request_id(
         jwt_secret_key=TEST_JWT_SECRET,
         log_level="INFO",
         log_format="json",
+        cors_origins=["https://frontend.example.com"],
         _env_file=None,
     )
     probe_app = create_app(settings=settings)
@@ -316,12 +330,18 @@ def test_unhandled_exception_returns_sanitized_500_with_request_id(
     ):
         res = client.get(
             "/api/v1/boom",
-            headers={REQUEST_ID_HEADER: "boom-trace-500"},
+            headers={
+                REQUEST_ID_HEADER: "boom-trace-500",
+                "Origin": "https://frontend.example.com",
+            },
         )
 
     assert res.status_code == 500
     assert res.json() == {"detail": INTERNAL_SERVER_ERROR}
     assert res.headers[REQUEST_ID_HEADER] == "boom-trace-500"
+    assert float(res.headers[PROCESS_TIME_HEADER]) >= 0.0
+    assert res.headers["Access-Control-Allow-Origin"] == "https://frontend.example.com"
+    assert res.headers["Access-Control-Allow-Credentials"] == "true"
     assert "sensitive internal db connection string" not in res.text
 
     error_logs = [rec for rec in caplog.records if rec.levelno >= logging.ERROR]
@@ -331,6 +351,36 @@ def test_unhandled_exception_returns_sanitized_500_with_request_id(
 
 def test_request_id_filter_populates_record_from_context() -> None:
     log_filter = RequestIdFilter()
-    record = logging.LogRecord("app.filter", logging.INFO, __file__, 1, "hi", (), None)
-    assert log_filter.filter(record) is True
-    assert record.request_id is None  # type: ignore[attr-defined]
+    token = set_request_id("abc")
+    try:
+        record = logging.LogRecord(
+            "app.filter", logging.INFO, __file__, 1, "hi", (), None
+        )
+        assert log_filter.filter(record) is True
+        assert record.request_id == "abc"  # type: ignore[attr-defined]
+    finally:
+        reset_request_id(token)
+
+    outside = logging.LogRecord(
+        "app.filter", logging.INFO, __file__, 1, "outside", (), None
+    )
+    assert log_filter.filter(outside) is True
+    assert outside.request_id is None  # type: ignore[attr-defined]
+
+
+def test_create_app_uses_settings_and_disables_docs_in_production(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("APP_NAME", "Custom TaskHub")
+    monkeypatch.setenv("APP_VERSION", "2.3.4")
+    monkeypatch.setenv("APP_ENV", AppEnv.PRODUCTION.value)
+    monkeypatch.setenv("JWT_SECRET_KEY", "prod-unique-random-secret-key-9x7k2m4p8q1w")
+    get_settings.cache_clear()
+
+    prod_app = create_app()
+    assert prod_app.title == "Custom TaskHub"
+    assert prod_app.version == "2.3.4"
+    with TestClient(prod_app) as client:
+        assert client.get("/docs").status_code == 404
+        assert client.get("/redoc").status_code == 404
+        assert client.get("/openapi.json").status_code == 404

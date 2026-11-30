@@ -3,15 +3,20 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
-from app.core.constants import DEFAULT_APP_NAME, DEFAULT_APP_VERSION
+from app.core.constants import (
+    PROCESS_TIME_HEADER,
+    REQUEST_ID_HEADER,
+    AppEnv,
+)
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.middleware import DynamicCORSMiddleware, RequestContextMiddleware
+from app.core.middleware import RequestContextMiddleware
 from app.core.openapi import configure_openapi
 from app.db.session import create_database_engine
 from app.services.cache import create_redis_client
@@ -57,22 +62,30 @@ lifespan = create_lifespan()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    title = settings.app_name if settings is not None else DEFAULT_APP_NAME
-    version = settings.app_version if settings is not None else DEFAULT_APP_VERSION
+    active_settings = settings or get_settings()
+    is_production = active_settings.app_env == AppEnv.PRODUCTION
+
     application = FastAPI(
-        title=title,
-        version=version,
+        title=active_settings.app_name,
+        version=active_settings.app_version,
         lifespan=create_lifespan(settings),
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/openapi.json",
+        docs_url=None if is_production else "/docs",
+        redoc_url=None if is_production else "/redoc",
+        openapi_url=None if is_production else "/openapi.json",
         swagger_ui_parameters={"persistAuthorization": True},
     )
 
-    # Outer RequestContextMiddleware wraps DynamicCORSMiddleware so preflights and
-    # errors also carry X-Request-ID, timing headers, and access logs.
-    application.add_middleware(DynamicCORSMiddleware, settings=settings)
+    # Outer CORSMiddleware wraps RequestContextMiddleware so all API responses
+    # (including 500 errors) receive CORS, X-Request-ID, and X-Process-Time headers.
     application.add_middleware(RequestContextMiddleware)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=active_settings.cors_origins,
+        allow_credentials=active_settings.cors_allow_credentials,
+        allow_methods=active_settings.cors_allow_methods,
+        allow_headers=active_settings.cors_allow_headers,
+        expose_headers=[REQUEST_ID_HEADER, PROCESS_TIME_HEADER],
+    )
 
     register_exception_handlers(application)
     application.include_router(api_router, prefix="/api/v1")

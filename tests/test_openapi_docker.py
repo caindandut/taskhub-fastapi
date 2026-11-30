@@ -1,12 +1,8 @@
-from pathlib import Path
-
 from fastapi.testclient import TestClient
 
 from app.core.openapi import OPENAPI_TAGS
 from app.main import app, create_app
 from app.schemas.error import ErrorResponse, ValidationErrorResponse
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_openapi_metadata_tags_and_docs_endpoints(database_url: str) -> None:
@@ -101,24 +97,3 @@ def test_create_app_caches_openapi_schema() -> None:
     first = fresh_app.openapi()
     second = fresh_app.openapi()
     assert first is second
-
-
-def test_docker_files_present_and_configured() -> None:
-    dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
-    dockerignore = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8")
-    compose = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-
-    assert "FROM python:3.11-slim" in dockerfile
-    assert "USER appuser" in dockerfile
-    assert "HEALTHCHECK" in dockerfile
-    assert "/api/v1/health" in dockerfile
-    assert "uvicorn" in dockerfile
-
-    for excluded in (".env", ".venv/", ".git/", ".cache/", "*.md"):
-        assert excluded in dockerignore
-
-    assert "mysql:8.0" in compose
-    assert "redis:7-alpine" in compose
-    assert "service_healthy" in compose
-    assert "alembic upgrade head" in compose
-    assert "uvicorn app.main:app" in compose

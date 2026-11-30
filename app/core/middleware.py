@@ -4,12 +4,13 @@ import time
 import uuid
 from collections.abc import Iterable
 
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import status
+from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.config import Settings, get_settings
 from app.core.constants import (
+    INTERNAL_SERVER_ERROR,
     MAX_REQUEST_ID_LENGTH,
     PROCESS_TIME_HEADER,
     REQUEST_ID_HEADER,
@@ -56,13 +57,15 @@ class RequestContextMiddleware:
         client_ip = client[0] if client else None
 
         start_time = time.perf_counter()
-        status_code = 500
+        status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        response_started = False
         failed = False
         token = set_request_id(request_id)
 
         async def send_wrapper(message: Message) -> None:
-            nonlocal status_code
+            nonlocal status_code, response_started
             if message["type"] == "http.response.start":
+                response_started = True
                 status_code = message["status"]
                 elapsed_seconds = time.perf_counter() - start_time
                 headers = MutableHeaders(scope=message)
@@ -85,12 +88,20 @@ class RequestContextMiddleware:
                     "request_id": request_id,
                     "method": method,
                     "path": path,
-                    "status_code": 500,
+                    "status_code": status.HTTP_500_INTERNAL_SERVER_ERROR,
                     "duration_ms": duration_ms,
                     "client_ip": client_ip,
                 },
             )
-            raise
+            if response_started:
+                raise
+            # Send 500 inside RequestContextMiddleware so X-Process-Time, X-Request-ID,
+            # and outer CORSMiddleware headers are applied uniformly without uvicorn double logs.
+            response = JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content={"detail": INTERNAL_SERVER_ERROR},
+            )
+            await response(scope, receive, send_wrapper)
         finally:
             if not failed:
                 duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
@@ -110,36 +121,3 @@ class RequestContextMiddleware:
                     },
                 )
             reset_request_id(token)
-
-
-class DynamicCORSMiddleware:
-    """Delegate HTTP requests to CORSMiddleware configured from active Settings."""
-
-    def __init__(self, app: ASGIApp, settings: Settings | None = None) -> None:
-        self.app = app
-        self._explicit_settings = settings
-        self._cached_settings: Settings | None = None
-        self._cors_middleware: CORSMiddleware | None = None
-
-    def _get_middleware(self) -> CORSMiddleware:
-        active_settings = self._explicit_settings or get_settings()
-        if (
-            self._cors_middleware is None
-            or active_settings is not self._cached_settings
-        ):
-            self._cached_settings = active_settings
-            self._cors_middleware = CORSMiddleware(
-                app=self.app,
-                allow_origins=active_settings.cors_origins,
-                allow_credentials=active_settings.cors_allow_credentials,
-                allow_methods=active_settings.cors_allow_methods,
-                allow_headers=active_settings.cors_allow_headers,
-                expose_headers=[REQUEST_ID_HEADER, PROCESS_TIME_HEADER],
-            )
-        return self._cors_middleware
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-        await self._get_middleware()(scope, receive, send)

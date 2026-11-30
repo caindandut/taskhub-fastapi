@@ -186,8 +186,10 @@ def test_notification_service_smtp_delivery_and_error_fallback(
     with caplog.at_level(logging.INFO):
         asyncio.run(fallback_service.send_task_assigned_email(notification))
     assert (
-        "Task #10 (Deploy Redis) assigned to Member <member@example.com>" in caplog.text
+        "Task #10 assignment notification logged (assignee_id=2, assigned_by_id=1)"
+        in caplog.text
     )
+    assert "member@example.com" not in caplog.text
 
     # 2. Successful SMTP delivery with TLS and login
     mock_smtp_instance = MagicMock()
@@ -219,7 +221,8 @@ def test_notification_service_smtp_delivery_and_error_fallback(
     mock_smtp_instance.send_message.side_effect = smtplib.SMTPException("SMTP down")
     with caplog.at_level(logging.WARNING):
         asyncio.run(smtp_service.send_task_assigned_email(notification))
-    assert "Failed to send assignment email to member@example.com" in caplog.text
+    assert "Failed to send assignment email for task 10 (assignee_id=2)" in caplog.text
+    assert "member@example.com" not in caplog.text
 
 
 def test_smtp_failure_in_background_does_not_fail_api_request(
