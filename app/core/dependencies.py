@@ -75,8 +75,9 @@ def get_workspace_repository(session: SessionDep) -> WorkspaceRepository:
 
 def get_workspace_service(
     repository: Annotated[WorkspaceRepository, Depends(get_workspace_repository)],
+    user_repository: Annotated[UserRepository, Depends(get_user_repository)],
 ) -> WorkspaceService:
-    return WorkspaceService(repository)
+    return WorkspaceService(repository, user_repository)
 
 
 def get_redis_client(request: Request) -> Redis | None:

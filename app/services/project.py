@@ -41,6 +41,7 @@ class ProjectService:
             self.workspace_repository,
             workspace_id,
             user,
+            workspace=workspace,
             min_role=WorkspaceRole.VIEWER,
             forbidden_message=WORKSPACE_FORBIDDEN,
         )
@@ -69,6 +70,7 @@ class ProjectService:
             self.workspace_repository,
             workspace_id,
             user,
+            workspace=workspace,
             min_role=WorkspaceRole.VIEWER,
             forbidden_message=WORKSPACE_FORBIDDEN,
         )
