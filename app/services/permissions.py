@@ -11,7 +11,7 @@ from app.core.exceptions import (
     ForbiddenException,
     NotFoundException,
 )
-from app.models import Project, Task, User
+from app.models import Project, Task, User, Workspace
 from app.models.enums import ProjectStatus, UserRole, WorkspaceRole
 from app.repositories.project import ProjectRepository
 from app.repositories.task import TaskRepository
@@ -29,6 +29,7 @@ async def require_workspace_access(
     workspace_id: int,
     user: User,
     *,
+    workspace: Workspace | None = None,
     min_role: WorkspaceRole = WorkspaceRole.VIEWER,
     forbidden_message: str = WORKSPACE_FORBIDDEN,
 ) -> WorkspaceRole:
@@ -36,7 +37,10 @@ async def require_workspace_access(
     if user.role == UserRole.ADMIN:
         return WorkspaceRole.OWNER
 
-    role = await workspace_repository.get_effective_role(workspace_id, user.id)
+    owner_id = workspace.owner_id if workspace is not None else None
+    role = await workspace_repository.get_effective_role(
+        workspace_id, user.id, owner_id=owner_id
+    )
     if role is None or _ROLE_RANK[role] < _ROLE_RANK[min_role]:
         raise ForbiddenException(forbidden_message)
     return role

@@ -289,7 +289,6 @@ def test_repository_dependency_can_be_overridden(client: TestClient) -> None:
         priority="MEDIUM",
         created_at=datetime(2026, 11, 6),
     )
-    repository.user_exists.return_value = True
 
     def create_in_injected_repository(task: Task) -> Task:
         task.id = 43
