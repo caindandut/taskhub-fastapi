@@ -28,7 +28,7 @@ jobs:
         env:
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
           JWT_SECRET_KEY: "ci-test-secret-key-with-at-least-32-bytes!"
-        run: pytest -q -W error
+        run: python -m pytest -q -W error
 
       - name: Validate Docker Compose config
         env:
