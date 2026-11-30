@@ -70,12 +70,10 @@ class NotificationService:
         message = self.build_assignment_email(notification)
         if not self.smtp_host:
             logger.info(
-                "Task #%s (%s) assigned to %s <%s> by %s",
+                "Task #%s assignment notification logged (assignee_id=%s, assigned_by_id=%s)",
                 notification.task_id,
-                notification.task_title,
-                notification.assignee_name,
-                notification.assignee_email,
-                notification.assigned_by_name,
+                notification.assignee_id,
+                notification.assigned_by_id,
             )
             return
 
@@ -83,8 +81,8 @@ class NotificationService:
             await asyncio.to_thread(self._deliver_smtp, message)
         except (OSError, smtplib.SMTPException) as exc:
             logger.warning(
-                "Failed to send assignment email to %s for task %s: %s",
-                notification.assignee_email,
+                "Failed to send assignment email for task %s (assignee_id=%s): %s",
                 notification.task_id,
+                notification.assignee_id,
                 exc,
             )
