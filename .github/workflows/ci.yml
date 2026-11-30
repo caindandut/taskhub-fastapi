@@ -26,16 +26,16 @@ jobs:
 
       - name: Run pytest
         env:
-          DATABASE_URL: sqlite+aiosqlite:///:memory:
-          JWT_SECRET_KEY: ci-test-secret-key-with-at-least-32-bytes!
+          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+          JWT_SECRET_KEY: "ci-test-secret-key-with-at-least-32-bytes!"
         run: pytest -q -W error
 
       - name: Validate Docker Compose config
         env:
-          MYSQL_PASSWORD: ci-mysql-password
-          MYSQL_ROOT_PASSWORD: ci-mysql-root-password
-          REDIS_PASSWORD: ci-redis-password
-          JWT_SECRET_KEY: ci-compose-secret-key-at-least-32-bytes!
+          MYSQL_PASSWORD: "ci-mysql-password"
+          MYSQL_ROOT_PASSWORD: "ci-mysql-root-password"
+          REDIS_PASSWORD: "ci-redis-password"
+          JWT_SECRET_KEY: "ci-compose-secret-key-at-least-32-bytes!"
         run: docker compose config -q
 
       - name: Build Docker image
