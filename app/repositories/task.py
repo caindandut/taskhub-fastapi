@@ -1,58 +1,33 @@
-from app.core.constants import TASK_LIMIT_DEFAULT
-from app.schemas.task import TaskCreate, TaskPatch, TaskRead, TaskUpdate
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.constants import DEFAULT_PAGE_SIZE
+from app.models import Project, Task, User
+from app.repositories.base import BaseRepository
 
 
-class TaskRepository:
-    """In-memory task repository with monotonic ID generation."""
+class TaskRepository(BaseRepository[Task]):
+    def __init__(self, session: AsyncSession) -> None:
+        super().__init__(Task, session)
 
-    def __init__(self, initial_tasks: dict[int, TaskRead] | None = None) -> None:
-        self._store: dict[int, TaskRead] = dict(initial_tasks) if initial_tasks else {}
-        self._next_id: int = max(self._store.keys(), default=0) + 1
+    async def project_exists(self, project_id: int) -> bool:
+        return await self.session.get(Project, project_id) is not None
 
-    def create(self, payload: TaskCreate) -> TaskRead:
-        task_id = self._next_id
-        self._next_id += 1
-        task = TaskRead(id=task_id, title=payload.title, description=payload.description)
-        self._store[task_id] = task
-        return task
+    async def user_exists(self, user_id: int) -> bool:
+        return await self.session.get(User, user_id) is not None
 
-    def get(self, task_id: int) -> TaskRead | None:
-        return self._store.get(task_id)
-
-    def list(
-        self, q: str | None = None, limit: int = TASK_LIMIT_DEFAULT
-    ) -> tuple[list[TaskRead], int]:
-        tasks = list(self._store.values())
+    async def search(
+        self,
+        *,
+        q: str | None = None,
+        project_id: int | None = None,
+        page: int = 1,
+        limit: int = DEFAULT_PAGE_SIZE,
+    ) -> tuple[list[Task], int]:
+        filters = []
         if q is not None:
-            tasks = [task for task in tasks if q.casefold() in task.title.casefold()]
-        tasks.sort(key=lambda t: t.id)
-        total = len(tasks)
-        return tasks[:limit], total
-
-    def update(self, task_id: int, payload: TaskUpdate) -> TaskRead | None:
-        if task_id not in self._store:
-            return None
-        task = TaskRead(id=task_id, title=payload.title, description=payload.description)
-        self._store[task_id] = task
-        return task
-
-    def patch(self, task_id: int, payload: TaskPatch) -> TaskRead | None:
-        existing = self._store.get(task_id)
-        if existing is None:
-            return None
-        updates = payload.model_dump(exclude_unset=True)
-        new_title = updates.get("title", existing.title)
-        new_desc = updates.get("description", existing.description)
-        updated = TaskRead(id=task_id, title=new_title, description=new_desc)
-        self._store[task_id] = updated
-        return updated
-
-    def delete(self, task_id: int) -> bool:
-        if task_id in self._store:
-            del self._store[task_id]
-            return True
-        return False
-
-    def clear(self) -> None:
-        self._store.clear()
-        self._next_id = 1
+            filters.append(Task.title.icontains(q, autoescape=True))
+        if project_id is not None:
+            filters.append(Task.project_id == project_id)
+        return await self.list(*filters, page=page, limit=limit), await self.count(
+            *filters
+        )

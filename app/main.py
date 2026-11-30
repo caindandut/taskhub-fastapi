@@ -1,34 +1,50 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1.router import api_router
+from app.core.config import get_settings
+from app.core.constants import DATABASE_CONFLICT
 from app.core.exceptions import AppException
-from app.repositories.task import TaskRepository
+from app.db.session import create_database_engine
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    repository = TaskRepository()
-    app.state.task_repository = repository
-    app.state.tasks = repository._store
+    settings = get_settings()
+    engine = create_database_engine(settings.database_url.get_secret_value())
+    app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
         yield
     finally:
-        repository.clear()
+        await engine.dispose()
 
 
 app = FastAPI(title="TaskHub API", version="0.1.0", lifespan=lifespan)
 
 
 @app.exception_handler(AppException)
-async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:
-    """Global handler for application exceptions."""
+async def app_exception_handler(request: Request, error: AppException) -> JSONResponse:
     return JSONResponse(
-        status_code=exc.status_code,
-        content={"detail": exc.message},
+        status_code=error.status_code,
+        content={"detail": error.message},
+        headers=error.headers,
+    )
+
+
+@app.exception_handler(IntegrityError)
+async def integrity_error_handler(
+    request: Request, error: IntegrityError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT, content={"detail": DATABASE_CONFLICT}
     )
 
 

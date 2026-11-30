@@ -1,50 +1,55 @@
-from app.core.constants import TASK_LIMIT_DEFAULT
-from app.core.exceptions import NotFoundError
-from app.core.messages import TASK_NOT_FOUND
-from app.repositories.task import TaskRepository
-from app.schemas.task import (
-    TaskCreate,
-    TaskListResponse,
-    TaskPatch,
-    TaskRead,
-    TaskUpdate,
+from app.core.constants import (
+    ASSIGNEE_NOT_FOUND,
+    CREATOR_NOT_FOUND,
+    PROJECT_NOT_FOUND,
+    TASK_NOT_FOUND,
 )
+from app.core.exceptions import NotFoundException
+from app.models import Task
+from app.repositories.task import TaskRepository
+from app.schemas.task import TaskCreate, TaskPage, TaskQuery, TaskRead, TaskUpdate
 
 
 class TaskService:
-    """Task service encapsulating business logic."""
-
     def __init__(self, repository: TaskRepository) -> None:
-        self._repository = repository
+        self.repository = repository
 
-    def create(self, payload: TaskCreate) -> TaskRead:
-        return self._repository.create(payload)
-
-    def get(self, task_id: int) -> TaskRead:
-        task = self._repository.get(task_id)
+    async def get(self, task_id: int) -> Task:
+        task = await self.repository.get(task_id)
         if task is None:
-            raise NotFoundError(TASK_NOT_FOUND)
+            raise NotFoundException(TASK_NOT_FOUND)
         return task
 
-    def list(
-        self, q: str | None = None, limit: int = TASK_LIMIT_DEFAULT
-    ) -> TaskListResponse:
-        items, total = self._repository.list(q=q, limit=limit)
-        return TaskListResponse(items=items, total=total)
+    async def create(self, payload: TaskCreate) -> Task:
+        if not await self.repository.project_exists(payload.project_id):
+            raise NotFoundException(PROJECT_NOT_FOUND)
+        if not await self.repository.user_exists(payload.created_by):
+            raise NotFoundException(CREATOR_NOT_FOUND)
+        await self.check_assignee(payload.assignee_id)
+        return await self.repository.create(Task(**payload.model_dump()))
 
-    def update(self, task_id: int, payload: TaskUpdate) -> TaskRead:
-        task = self._repository.update(task_id, payload)
-        if task is None:
-            raise NotFoundError(TASK_NOT_FOUND)
-        return task
+    async def list(self, query: TaskQuery) -> TaskPage:
+        tasks, total = await self.repository.search(**query.model_dump())
+        return TaskPage(
+            items=[TaskRead.model_validate(task) for task in tasks],
+            total=total,
+            page=query.page,
+            limit=query.limit,
+        )
 
-    def patch(self, task_id: int, payload: TaskPatch) -> TaskRead:
-        task = self._repository.patch(task_id, payload)
-        if task is None:
-            raise NotFoundError(TASK_NOT_FOUND)
-        return task
+    async def update(self, task_id: int, payload: TaskUpdate) -> Task:
+        task = await self.get(task_id)
+        values = payload.model_dump(exclude_unset=True)
+        if "assignee_id" in values:
+            await self.check_assignee(payload.assignee_id)
+        return await self.repository.update(task, values)
 
-    def delete(self, task_id: int) -> None:
-        deleted = self._repository.delete(task_id)
-        if not deleted:
-            raise NotFoundError(TASK_NOT_FOUND)
+    async def delete(self, task_id: int) -> None:
+        task = await self.get(task_id)
+        await self.repository.delete(task)
+
+    async def check_assignee(self, assignee_id: int | None) -> None:
+        if assignee_id is not None and not await self.repository.user_exists(
+            assignee_id
+        ):
+            raise NotFoundException(ASSIGNEE_NOT_FOUND)
